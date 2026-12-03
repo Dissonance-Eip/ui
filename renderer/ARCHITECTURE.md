@@ -77,6 +77,7 @@ The Analyze view and the Compare view both display waveforms via the `WaveformPr
 - Suppression of `WaveformPlayer.loadTrack()`'s unconditional auto-play (it replaces `.play` with a no-op for the duration of the call, then restores).
 - `file://` URL conversion for absolute paths via `renderer/utils/fileUrl.js`, which percent-encodes each path segment so names with `#`, `?`, `%`, spaces or non-ASCII characters load correctly (POSIX, Windows drive and UNC paths).
 - In-place theme repaint on `dissonance:theme`: the new colours (`renderer/utils/waveformColors.js`) are applied to the live player and its canvas is redrawn. The player and its audio element are kept, so playback never pauses, restarts or reloads the file.
+- A 32-bit float stand-in for 64-bit float WAVs, which Chromium can neither play nor decode (ui#110). Only when the audio element fails to open a file, the component reads it, converts it with `renderer/utils/float64Wav.js` and loads the copy from a `blob:` URL (allowed in `media-src` and `connect-src` of the CSP). The file on disk and the export stay 64-bit.
 - Hold-and-drag scrubbing via pointer events on the canvas (the library only ships click-to-seek).
 - Audio `play` / `pause` / `ended` event forwarding via `onPlaybackStateChange`, used by `AppController` to toggle the TagWriteQueue's blocked state.
 

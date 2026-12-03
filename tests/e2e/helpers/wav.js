@@ -18,6 +18,10 @@ export const INFO_IDS = {
 const FIELD_BY_ID = Object.fromEntries(Object.entries(INFO_IDS).map(([k, v]) => [v, k]));
 
 const PCM = 1;
+const IEEE_FLOAT = 3;
+const EXTENSIBLE = 0xfffe;
+// KSDATAFORMAT_SUBTYPE_* GUIDs share this tail; the first two bytes are the format tag.
+const SUBFORMAT_GUID_TAIL = Buffer.from('000000001000800000aa00389b71', 'hex');
 const TONE_HZ = 440;
 const AMPLITUDE = 0.4;
 const NOISE = 0.02;
@@ -39,10 +43,19 @@ function infoList(tags) {
   return chunk('LIST', Buffer.concat([Buffer.from('INFO', 'ascii'), ...subChunks]));
 }
 
-function pcmSamples({ sampleRate, channels, bitsPerSample, seconds }) {
+function sampleWriter(isFloat, bitsPerSample) {
+  const bytes = bitsPerSample / 8;
+  if (isFloat && bitsPerSample === 32) return (buf, v, at) => buf.writeFloatLE(v, at);
+  if (isFloat && bitsPerSample === 64) return (buf, v, at) => buf.writeDoubleLE(v, at);
+  if (isFloat) throw new Error(`No ${bitsPerSample}-bit float WAV`);
+  const max = 2 ** (bitsPerSample - 1) - 1;
+  return (buf, v, at) => buf.writeIntLE(Math.round(v * max), at, bytes);
+}
+
+function samples({ sampleRate, channels, bitsPerSample, seconds, isFloat }) {
   const bytesPerSample = bitsPerSample / 8;
   const frames = Math.round(sampleRate * seconds);
-  const max = 2 ** (bitsPerSample - 1) - 1;
+  const write = sampleWriter(isFloat, bitsPerSample);
   const data = Buffer.alloc(frames * channels * bytesPerSample);
   // A fixed-seed LCG keeps the "noise" identical from run to run.
   let seed = 12345;
@@ -54,40 +67,55 @@ function pcmSamples({ sampleRate, channels, bitsPerSample, seconds }) {
   for (let i = 0; i < frames; i++) {
     const tone = AMPLITUDE * Math.sin((2 * Math.PI * TONE_HZ * i) / sampleRate);
     for (let c = 0; c < channels; c++) {
-      const value = Math.round((tone + NOISE * noise()) * max);
-      data.writeIntLE(value, offset, bytesPerSample);
+      write(data, tone + NOISE * noise(), offset);
       offset += bytesPerSample;
     }
   }
   return data;
 }
 
+function fmtChunk({ sampleRate, channels, bitsPerSample, formatTag, extensible }) {
+  const blockAlign = channels * (bitsPerSample / 8);
+  const fmt = Buffer.alloc(extensible ? 40 : 16);
+  fmt.writeUInt16LE(extensible ? EXTENSIBLE : formatTag, 0);
+  fmt.writeUInt16LE(channels, 2);
+  fmt.writeUInt32LE(sampleRate, 4);
+  fmt.writeUInt32LE(sampleRate * blockAlign, 8);
+  fmt.writeUInt16LE(blockAlign, 12);
+  fmt.writeUInt16LE(bitsPerSample, 14);
+  if (extensible) {
+    fmt.writeUInt16LE(22, 16); // cbSize
+    fmt.writeUInt16LE(bitsPerSample, 18); // valid bits
+    fmt.writeUInt32LE(channels === 2 ? 0x3 : 0, 20); // FL | FR
+    fmt.writeUInt16LE(formatTag, 24);
+    SUBFORMAT_GUID_TAIL.copy(fmt, 26);
+  }
+  return fmt;
+}
+
 /**
  * @param {{ sampleRate?: number, channels?: number, bitsPerSample?: number,
- *   seconds?: number, tags?: Record<string, string> }} [opts]
+ *   float?: boolean, extensible?: boolean, seconds?: number,
+ *   tags?: Record<string, string> }} [opts]
  * @returns {Buffer} a complete WAV file
  */
 export function buildWav({
   sampleRate = 44100,
   channels = 2,
   bitsPerSample = 16,
+  float = false,
+  extensible = false,
   seconds = 2,
   tags = {},
 } = {}) {
-  const blockAlign = channels * (bitsPerSample / 8);
-  const fmt = Buffer.alloc(16);
-  fmt.writeUInt16LE(PCM, 0);
-  fmt.writeUInt16LE(channels, 2);
-  fmt.writeUInt32LE(sampleRate, 4);
-  fmt.writeUInt32LE(sampleRate * blockAlign, 8);
-  fmt.writeUInt16LE(blockAlign, 12);
-  fmt.writeUInt16LE(bitsPerSample, 14);
-
+  const formatTag = float ? IEEE_FLOAT : PCM;
+  const fmt = fmtChunk({ sampleRate, channels, bitsPerSample, formatTag, extensible });
+  const data = samples({ sampleRate, channels, bitsPerSample, seconds, isFloat: float });
   const body = Buffer.concat([
     Buffer.from('WAVE', 'ascii'),
     chunk('fmt ', fmt),
     infoList(tags),
-    chunk('data', pcmSamples({ sampleRate, channels, bitsPerSample, seconds })),
+    chunk('data', data),
   ]);
   return chunk('RIFF', body);
 }
@@ -120,8 +148,12 @@ export function parseWav(buf) {
   const sampleRate = fmt.readUInt32LE(4);
   const blockAlign = fmt.readUInt16LE(12);
   const frames = data.length / blockAlign;
+  const audioFormat = fmt.readUInt16LE(0);
   return {
-    audioFormat: fmt.readUInt16LE(0),
+    audioFormat,
+    // The real sample format: an extensible header carries it in its SubFormat GUID.
+    sampleFormat:
+      audioFormat === EXTENSIBLE && fmt.length >= 26 ? fmt.readUInt16LE(24) : audioFormat,
     channels,
     sampleRate,
     bitsPerSample: fmt.readUInt16LE(14),
