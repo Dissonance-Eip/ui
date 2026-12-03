@@ -28,6 +28,13 @@ const TEMP_SUFFIX = '.dissonance-tmp';
 // `.<name>.<8 hex>.dissonance-tmp`: the only names cleanupLeftovers() deletes.
 const TEMP_NAME = /^\..+\.[0-9a-f]{8}\.dissonance-tmp$/;
 
+// Windows refuses a rename while antivirus or the indexer briefly holds the
+// file just written; these waits (about 1.5 s in all) let it let go.
+const WINDOWS_RENAME_RETRY_MS = Object.freeze([50, 100, 200, 400, 800]);
+const RENAME_BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const isTempPath = (filePath) =>
   typeof filePath === 'string' &&
   path.isAbsolute(filePath) &&
@@ -76,10 +83,17 @@ class SafeFileWriter {
    * @param {string|(() => string)} opts.journalDir  where markers go; a function is
    *        resolved on first use (Electron's userData path, for one)
    * @param {string} [opts.platform]
+   * @param {number[]} [opts.renameRetryMs]  waits between rename attempts on Windows
    */
-  constructor({ journalDir, platform = process.platform, logger = mainLogger }) {
+  constructor({
+    journalDir,
+    platform = process.platform,
+    renameRetryMs = WINDOWS_RENAME_RETRY_MS,
+    logger = mainLogger,
+  }) {
     this._journalDir = journalDir;
     this.platform = platform;
+    this.renameRetryMs = platform === 'win32' ? renameRetryMs : [];
     this.logger = logger;
   }
 
@@ -102,7 +116,7 @@ class SafeFileWriter {
         return result;
       }
       await syncFile(tempPath);
-      await fs.rename(tempPath, target);
+      await this._rename(tempPath, target);
       tempGone = true;
       await this._syncDir(path.dirname(target));
       return result;
@@ -160,6 +174,18 @@ class SafeFileWriter {
     const marker = path.join(dir, randomUUID());
     await fs.writeFile(marker, tempPath);
     return marker;
+  }
+
+  async _rename(from, to) {
+    for (const waitMs of this.renameRetryMs) {
+      try {
+        return await fs.rename(from, to);
+      } catch (err) {
+        if (!RENAME_BUSY_CODES.has(err.code)) throw err;
+        await delay(waitMs);
+      }
+    }
+    return fs.rename(from, to);
   }
 
   /** Makes the rename itself durable. Windows cannot open a folder to flush it. */

@@ -196,6 +196,53 @@ describe('SafeFileWriter — a failed save leaves the original byte-identical', 
   });
 });
 
+describe('SafeFileWriter — a busy rename on Windows', () => {
+  const onWindows = () => makeWriter({ platform: 'win32', renameRetryMs: [1, 1, 1] });
+
+  it('retries until antivirus lets go of the file, then saves', async () => {
+    const rename = fs.rename.bind(fs);
+    vi.spyOn(fs, 'rename')
+      .mockRejectedValueOnce(errorWithCode('EPERM'))
+      .mockRejectedValueOnce(errorWithCode('EBUSY'))
+      .mockImplementation(rename);
+
+    await onWindows().editCopy(song, (tempPath) => fs.writeFile(tempPath, UPDATED));
+
+    expect(fs.rename).toHaveBeenCalledTimes(3);
+    expect((await fs.readFile(song)).equals(UPDATED)).toBe(true);
+  });
+
+  it('gives up after the last retry and leaves the original byte-identical', async () => {
+    vi.spyOn(fs, 'rename').mockRejectedValue(errorWithCode('EACCES'));
+
+    const write = onWindows().editCopy(song, (tempPath) => fs.writeFile(tempPath, UPDATED));
+
+    await expect(write).rejects.toMatchObject({ code: 'EACCES' });
+    expect(fs.rename).toHaveBeenCalledTimes(4);
+    await expectUntouched();
+  });
+
+  it('does not retry an error that waiting cannot fix', async () => {
+    vi.spyOn(fs, 'rename').mockRejectedValue(errorWithCode('EXDEV'));
+
+    await expect(
+      onWindows().editCopy(song, (tempPath) => fs.writeFile(tempPath, UPDATED))
+    ).rejects.toMatchObject({ code: 'EXDEV' });
+    expect(fs.rename).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry on other platforms', async () => {
+    vi.spyOn(fs, 'rename').mockRejectedValue(errorWithCode('EPERM'));
+
+    await expect(
+      makeWriter({ platform: 'linux', renameRetryMs: [1] }).editCopy(song, (tempPath) =>
+        fs.writeFile(tempPath, UPDATED)
+      )
+    ).rejects.toMatchObject({ code: 'EPERM' });
+    expect(fs.rename).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('SafeFileWriter.replace — export', () => {
   it('creates a destination that does not exist yet', async () => {
     const exported = path.join(musicDir, 'export.wav');
