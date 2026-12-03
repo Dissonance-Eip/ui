@@ -57,6 +57,7 @@ export class ScreenNavigator {
 
   syncButtons() {
     this.analyzeView.setProcessEnabled(this.state.canProcess());
+    this.analyzeView.setTagsEnabled(this.state.engineAvailable);
     this.compareView.setExportEnabled(this.state.hasProcessedFile());
   }
 

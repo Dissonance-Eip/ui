@@ -568,11 +568,35 @@ describe('AppController — engine unavailable (#148)', () => {
     expect(app.analyzeView.setProcessEnabled).not.toHaveBeenCalledWith(true);
   });
 
+  it('keeps the tag fields disabled, and says why, since tags are read and written by the engine', async () => {
+    const app = startApp({ engineStatus: UNAVAILABLE });
+    await settle();
+
+    await importSong(app);
+
+    expect(app.analyzeView.setTagsEnabled).toHaveBeenLastCalledWith(false);
+    expect(app.uploadView.showEngineError).toHaveBeenCalledWith(
+      expect.stringMatching(/tags can't be read or edited/)
+    );
+  });
+
+  it('disables the tag fields once a metadata read answers ENGINE_UNAVAILABLE', async () => {
+    const app = startApp();
+    await settle();
+    app.bridge.readFileMetadata.mockResolvedValueOnce(UNAVAILABLE);
+
+    await app.controller.importFile(SONG, 'Dropped');
+    await settle();
+
+    expect(app.analyzeView.setTagsEnabled).toHaveBeenLastCalledWith(false);
+  });
+
   it('shows nothing when the engine loaded', async () => {
     const app = startApp();
     await settle();
 
     expect(app.uploadView.showEngineError).not.toHaveBeenCalled();
+    expect(app.analyzeView.setTagsEnabled).not.toHaveBeenCalledWith(false);
   });
 
   it('shows the message on Analyze when a metadata read answers ENGINE_UNAVAILABLE', async () => {
