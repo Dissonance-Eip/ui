@@ -1,17 +1,70 @@
 # Contributing to Dissonance UI
 
-The full contribution guide for every Dissonance repository lives in the docs
-repository: [Contributing to Dissonance](https://github.com/Dissonance-Eip/docs/blob/main/CONTRIBUTING.md).
+Thanks for helping. This guide has everything you need to contribute to this
+repository. Setup, the dev server and the test commands are in the README's
+[Build from source](README.md#build-from-source) and
+[Quality checks](README.md#quality-checks) sections.
 
-The short version for this repository:
+## What you can work on
 
-- Start from an issue and branch from it.
-- Branch from `main` and open your pull request against `main`. `main` is the
-  only long-lived branch; see the
-  [development workflow](https://github.com/Dissonance-Eip/docs/blob/main/planning/development-workflow.md).
-- Before pushing, run `npm run lint`, `npm run format:check`, `npm test` and
-  `npm run build`. A change to a user flow also runs `npm run test:e2e` (see the
-  README's end-to-end tests section).
+This repository is the Electron desktop app, open source under Apache 2.0.
+The audio engine is closed source and does not take outside contributions. It
+ships here as prebuilt binaries in `Build/Release/`, so you never need its
+source. The app talks to it only through the `core:*` IPC channels and the
+addon described in the README's [IPC channels](README.md#ipc-channels) and
+[Core addon integration](README.md#core-addon-integration) sections: that is
+the public contract.
+
+New here? Issues labelled
+[`good first issue`](https://github.com/Dissonance-Eip/ui/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+are small and self-contained.
+
+## Workflow
+
+`main` is the only long-lived branch and must always work. Make a short branch
+from it, open a small pull request, and merge once it is reviewed and CI is
+green.
+
+1. **Start from an issue.** Pick one, or open one first for anything larger
+   than a small fix. Comment on it to say you are taking it.
+2. **Fork and branch from `main`.** Name the branch
+   `<issue-number>-<short-slug>`, for example `142-fix-gain-clipping`. Keep it
+   short-lived: rebase on `main` (`git fetch upstream && git rebase upstream/main`)
+   rather than letting it drift.
+3. **Commit with [Conventional Commits](https://www.conventionalcommits.org):**
+   `type(scope): description (#issue)`, for example
+   `fix(ui): keep the waveform visible after export (#142)`. Types: `feat`,
+   `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`.
+4. **Run the checks locally** before you push:
+
+   ```bash
+   npm run lint            # fix with npm run lint:fix
+   npm run format:check    # fix with npm run format
+   npm test
+   npm run build
+   npm run test:coverage   # at least 90% line coverage
+   ```
+
+   A change to a user flow also runs `npm run test:e2e` (see the README's
+   [end-to-end tests](README.md#end-to-end-tests) section).
+
+5. **Open a pull request against `main`.** Use the main commit message as the
+   title, say what changed and why, and end the body with `Closes #N`.
+6. **Review and merge.** Every pull request needs green CI and one approval
+   from a maintainer; the `main` ruleset enforces both. A maintainer merges
+   it, and the branch is deleted on merge.
+
+Unfinished features land in small pieces behind a flag that is off by default,
+so a release built from `main` never shows them.
+
+## Security
+
+Found a security problem? Do not open a public issue, pull request or
+discussion. Report it privately through
+[GitHub's vulnerability reporting](https://github.com/Dissonance-Eip/ui/security/advisories/new);
+only the maintainers can see it. Include the app version, your operating
+system, steps to reproduce (and a sample file if opening one triggers it), and
+what an attacker could do with it. We aim to answer within 7 days.
 
 ## Pre-commit hook
 
@@ -35,7 +88,9 @@ full checks on every push.
 In an emergency you can skip the hook with `git commit --no-verify`. CI will
 still reject lint or format errors, so fix them in a follow-up commit.
 
-## Signing and notarizing macOS releases
+## Signing and notarizing macOS releases (maintainers only)
+
+This section is for the maintainers who cut releases. Contributors can skip it.
 
 Release tags (`v*`) build a macOS app that is signed with Luca's Developer ID
 Application certificate and notarized by Apple, in CI only. Either maintainer
@@ -107,6 +162,3 @@ are set. To force an ad-hoc build on a machine that has an identity, run
   and update `CSC_LINK` and `CSC_KEY_PASSWORD`. Releases already signed and
   notarized keep working after the certificate expires, because they carry a
   secure timestamp.
-
-Found a security problem? Do not open a public issue; follow the
-[security policy](https://github.com/Dissonance-Eip/docs/blob/main/.github/SECURITY.md).
