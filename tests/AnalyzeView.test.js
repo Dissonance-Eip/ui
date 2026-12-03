@@ -186,6 +186,18 @@ describe('AnalyzeView tag inputs', () => {
     expect(onBlur.mock.calls[0][0]).toMatchObject({ artist: 'Band', title: '' });
   });
 
+  it('disables every field, and enables them again', () => {
+    const { view, tagInputs } = makeView();
+    const disabledStates = () => TAG_NAMES.map((n) => tagInputs[n].disabled);
+
+    view.setTagsEnabled(false);
+    const whileDisabled = disabledStates();
+    view.setTagsEnabled(true);
+
+    expect(whileDisabled).toEqual(TAG_NAMES.map(() => true));
+    expect(disabledStates()).toEqual(TAG_NAMES.map(() => false));
+  });
+
   it('ignores inputs whose data-tag is not a known field', () => {
     const stray = new FakeElement({ 'data-tag': 'album' });
     stray.value = 'Record';
