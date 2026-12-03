@@ -112,7 +112,7 @@ npx playwright show-report                     # after a CI-style run (CI=1)
 
 The suite covers the happy path (import, tags, process, compare, export, restart, quit) and the failure paths (truncated, zero-length, non-RIFF and non-WAV files, cancelled dialogs). Tests marked `test.fail` assert the fixed behaviour of an open pull request named in the test; remove `test.fail` once that pull request is merged.
 
-On Linux, run under a display server: CI uses `xvfb-run -a npm run test:e2e` in the `E2E` job of the UI quality workflow, and uploads the Playwright report and traces when it fails. The suite is not part of `npm test` or of the coverage total.
+CI runs the suite on Linux and Windows, in the `E2E` job of the UI quality workflow, and uploads the Playwright report and traces of the failing OS. On Linux, run under a display server: CI uses `xvfb-run -a npm run test:e2e`. On Windows and macOS, `npm run test:e2e` runs as is. The suite is not part of `npm test` or of the coverage total.
 
 ---
 

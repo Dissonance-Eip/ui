@@ -87,8 +87,14 @@ jobs:
         run: npm run build
 
   e2e:
-    name: E2E (Playwright, Electron)
-    runs-on: ubuntu-latest
+    name: E2E (Playwright, Electron, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One OS failing must not cancel the other: each is its own result.
+      fail-fast: false
+      matrix:
+        # Build/Release/ ships the core addon for both.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -105,16 +111,23 @@ jobs:
       # Ubuntu 24.04 blocks the unprivileged user namespaces Chromium's sandbox
       # needs; the app keeps `sandbox: true`, so allow them instead of --no-sandbox.
       - name: Allow the Electron sandbox
+        if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run E2E tests (headless, under Xvfb)
+        if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:e2e
+
+      # Windows runners have a desktop session: Electron opens its windows there.
+      - name: Run E2E tests
+        if: runner.os == 'Windows'
+        run: npm run test:e2e
 
       - name: Upload the Playwright report and traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ runner.os }}
           path: |
             playwright-report/
             test-results/
