@@ -9,6 +9,10 @@ The short version for this repository:
 - Branch from `main` and open your pull request against `main`. `main` is the
   only long-lived branch; see the
   [development workflow](https://github.com/Dissonance-Eip/docs/blob/main/planning/development-workflow.md).
+- Write commit messages as `type(scope): summary (#issue)`
+  ([Conventional Commits](https://www.conventionalcommits.org)). CI checks every
+  commit of a pull request with commitlint (merge commits are skipped), and a
+  `commit-msg` hook runs the same check locally.
 - Before pushing, run `npm run lint`, `npm run format:check`, `npm test` and
   `npm run build`. A change to a user flow also runs `npm run test:e2e` (see the
   README's end-to-end tests section).
