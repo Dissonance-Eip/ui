@@ -20,11 +20,15 @@ const SKIPPED = new Set([
 /** A copy of the app with no addon build; node_modules is linked, not copied. */
 function copyAppWithoutAddon(workDir) {
   const root = path.join(workDir, 'app');
-  fs.cpSync(APP_ROOT, root, {
-    recursive: true,
-    filter: (src) => path.dirname(src) !== APP_ROOT || !SKIPPED.has(path.basename(src)),
-  });
-  fs.symlinkSync(path.join(APP_ROOT, 'node_modules'), path.join(root, 'node_modules'), 'dir');
+  // Entry by entry, not one cpSync with a filter: on Windows cpSync hands the
+  // filter \\?\-prefixed paths, so a filter comparing with APP_ROOT never matches.
+  for (const name of fs.readdirSync(APP_ROOT)) {
+    if (!SKIPPED.has(name)) {
+      fs.cpSync(path.join(APP_ROOT, name), path.join(root, name), { recursive: true });
+    }
+  }
+  // A junction on Windows needs no admin rights; other systems ignore the type.
+  fs.symlinkSync(path.join(APP_ROOT, 'node_modules'), path.join(root, 'node_modules'), 'junction');
   return root;
 }
 
