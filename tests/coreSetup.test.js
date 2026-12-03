@@ -1,6 +1,10 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { createCoreSetup } from '../ipcHandlers/core/coreSetup.js';
 import { IpcChannels } from '../ipcHandlers/ipcChannels.js';
+import { SafeFileWriter } from '../ipcHandlers/core/SafeFileWriter.js';
 import {
   PAUSE_FILE_REQUEST_CHANNEL,
   PAUSE_FILE_DONE_CHANNEL,
@@ -25,6 +29,12 @@ function makeAddon(tags = { title: 'Old' }) {
   };
 }
 
+/** Writes in place, so the fake paths below need no file on disk. */
+const inPlaceWriter = () => ({
+  editCopy: (filePath, editTemp) => editTemp(filePath),
+  cleanupLeftovers: vi.fn(async () => {}),
+});
+
 /** A window whose renderer answers every pause request at once. */
 function makeWindow(ipc) {
   return {
@@ -40,7 +50,13 @@ function makeCore({ addon = makeAddon(), loadError = null, windows = [] } = {}) 
   const ipc = makeHandlingIpc();
   const tempFileManager = { cleanupAll: vi.fn(async () => {}) };
   const addonLoader = { load: vi.fn(() => ({ addon, error: loadError })) };
-  const core = createCoreSetup({ ipc, getWindows: () => windows, tempFileManager, addonLoader });
+  const core = createCoreSetup({
+    ipc,
+    getWindows: () => windows,
+    tempFileManager,
+    addonLoader,
+    fileWriter: inPlaceWriter(),
+  });
   core.registerCoreHandlers();
   const invoke = (channel, sender, payload) => ipc.handlers.get(channel)({ sender }, payload);
   return { core, ipc, addon, addonLoader, tempFileManager, invoke };
@@ -72,6 +88,7 @@ describe('createCoreSetup', () => {
       getWindows: () => [writer, other],
       tempFileManager: { cleanupAll: vi.fn() },
       addonLoader: { load: () => ({ addon, error: null }) },
+      fileWriter: inPlaceWriter(),
     });
     core.registerCoreHandlers();
     const writeTags = ipc.handlers.get(IpcChannels.CORE_WRITE_TAGS);
@@ -106,5 +123,56 @@ describe('createCoreSetup', () => {
     await core.cleanupAllTempFiles();
 
     expect(tempFileManager.cleanupAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('has the addon tag a copy of the file, which then replaces it (ui#100)', async () => {
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dissonance-setup-')));
+    const song = path.join(dir, 'song.wav');
+    await fs.writeFile(song, 'original');
+    const addon = makeAddon();
+    addon.writeTags.mockImplementation(async (filePath) => {
+      await fs.appendFile(filePath, ' tagged');
+      return { ok: true };
+    });
+    const ipc = makeHandlingIpc();
+    createCoreSetup({
+      ipc,
+      getWindows: () => [],
+      tempFileManager: { cleanupAll: vi.fn() },
+      addonLoader: { load: () => ({ addon, error: null }) },
+      fileWriter: new SafeFileWriter({ journalDir: path.join(dir, 'journal') }),
+    }).registerCoreHandlers();
+
+    const reply = await ipc.handlers.get(IpcChannels.CORE_WRITE_TAGS)(
+      { sender: { id: 1 } },
+      { filePath: song, tags: { title: 'New' } }
+    );
+
+    expect(reply).toEqual({ ok: true });
+    expect(addon.writeTags.mock.calls[0][0]).not.toBe(song);
+    expect(await fs.readFile(song, 'utf8')).toBe('original tagged');
+    expect(await fs.readdir(dir)).toEqual(['journal', 'song.wav']);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('deletes both kinds of leftovers at launch, and only logs a failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fileWriter = { cleanupLeftovers: vi.fn(async () => {}) };
+    const tempFileManager = {
+      removeLeftovers: vi.fn(async () => Promise.reject(new Error('EBUSY'))),
+    };
+    const core = createCoreSetup({
+      ipc: makeHandlingIpc(),
+      getWindows: () => [],
+      tempFileManager,
+      addonLoader: { load: () => ({ addon: null, error: null }) },
+      fileWriter,
+    });
+
+    await expect(core.cleanupLeftovers()).resolves.toBeUndefined();
+    expect(fileWriter.cleanupLeftovers).toHaveBeenCalledTimes(1);
+    expect(tempFileManager.removeLeftovers).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalled();
+    vi.mocked(console.error).mockRestore();
   });
 });

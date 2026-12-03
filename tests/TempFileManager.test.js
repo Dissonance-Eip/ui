@@ -87,6 +87,18 @@ describe('TempFileManager.makeTempProcessedPath', () => {
   });
 });
 
+describe('TempFileManager.removeLeftovers', () => {
+  it('deletes what a crashed session left under the root, and tolerates no root', async () => {
+    const manager = new TempFileManager({ rootDir });
+    await writeFile(manager.makeTempProcessedPath('/music/song.wav'));
+
+    await manager.removeLeftovers();
+    await manager.removeLeftovers();
+
+    expect(await exists(rootDir)).toBe(false);
+  });
+});
+
 describe('TempFileManager.ensureRootDir', () => {
   it('creates a missing root, including its parents, and tolerates an existing one', async () => {
     const nestedRoot = path.join(workDir, 'a', 'b', 'dissonance');
