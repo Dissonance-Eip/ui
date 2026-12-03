@@ -11,12 +11,12 @@ on:
       - ready_for_review
 
 concurrency:
-  group: commit-lint-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: commitlint-${{ github.head_ref }}
   cancel-in-progress: true
 
 jobs:
   commitlint:
-    name: Commit messages follow the team format
+    name: Commit Message Lint
     runs-on: ubuntu-latest
 
     steps:
@@ -31,10 +31,12 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
+      # Only commitlint is needed: skip Electron's download and the husky setup.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
-      - name: Lint commit messages from PR base to head
+      # Lints only the pull request's own commits (base..head).
+      - name: Lint commit messages
         run: >
           npx --no -- commitlint
           --from "${{ github.event.pull_request.base.sha }}"

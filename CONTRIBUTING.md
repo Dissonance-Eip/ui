@@ -9,27 +9,13 @@ The short version for this repository:
 - Branch from `main` and open your pull request against `main`. `main` is the
   only long-lived branch; see the
   [development workflow](https://github.com/Dissonance-Eip/docs/blob/main/planning/development-workflow.md).
-- Write commit messages as `type(scope): summary (#issue)`, see
-  [Commit messages](#commit-messages).
+- Write commit messages as `type(scope): summary (#issue)`
+  ([Conventional Commits](https://www.conventionalcommits.org)). CI checks every
+  commit of a pull request with commitlint (merge commits are skipped), and a
+  `commit-msg` hook runs the same check locally.
 - Before pushing, run `npm run lint`, `npm run format:check`, `npm test` and
   `npm run build`. A change to a user flow also runs `npm run test:e2e` (see the
   README's end-to-end tests section).
-
-## Commit messages
-
-Commits follow [Conventional Commits](https://www.conventionalcommits.org):
-`type(scope): summary (#issue)`, for example `fix(ui): keep the export button enabled (#98)`.
-The scope is optional. Allowed types: `feat`, `fix`, `test`, `docs`, `refactor`,
-`style`, `chore`, `ci`, `build`. Merge commits are not checked. See the
-[full format description](https://github.com/Dissonance-Eip/docs/blob/main/CONTRIBUTING.md).
-
-CI runs commitlint on every commit of a pull request and fails if one does not
-match. `npm install` also sets up a local `commit-msg` hook (husky) that runs the
-same check before the commit is created. To check by hand:
-
-```bash
-echo "fix(ui): example (#1)" | npx commitlint
-```
 
 ## Pre-commit hook
 

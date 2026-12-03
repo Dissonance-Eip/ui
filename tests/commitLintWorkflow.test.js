@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 describe('commit lint workflow', () => {
-  const workflow = read('.github/workflows/commit-lint.yml');
+  const workflow = read('.github/workflows/commitlint.yml');
 
   it('runs on pull requests', () => {
     expect(workflow).toMatch(/^on:\n {2}pull_request:/m);
