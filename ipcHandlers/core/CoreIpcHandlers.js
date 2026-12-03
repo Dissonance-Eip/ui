@@ -4,7 +4,8 @@
  *   core:process          → run the audio pipeline on a WAV, output to temp
  *   core:readMetadata     → header + LIST/INFO tag parse (no audio decode)
  *   core:writeTags        → write LIST/INFO tags into an existing WAV
- *   core:export           → copy a tracked temp file to a path picked in the save dialog
+ *   core:export           → copy a tracked temp file to a path picked in the save dialog,
+ *                           through a temp file and a rename (SafeFileWriter)
  *   core:cleanupProcessed → unlink a tracked temp file
  *   core:engineStatus     → whether the addon loaded, so the UI can say so at startup
  *
@@ -20,7 +21,7 @@
  * `code: ENGINE_UNAVAILABLE` and the loader's `reason`, so the UI can say so.
  */
 const electron = require('electron');
-const { createReadStream, createWriteStream } = require('fs');
+const { constants, createReadStream, createWriteStream } = require('fs');
 const fs = require('fs').promises;
 const path = require('path');
 const { pipeline } = require('stream/promises');
@@ -72,6 +73,7 @@ class CoreIpcHandlers {
    * @param {import('./TempFileManager').TempFileManager} opts.tempFileManager
    * @param {import('./FileLock').FileLock} opts.fileLock
    * @param {import('./TagWriteCoordinator').TagWriteCoordinator} opts.tagWriteCoordinator
+   * @param {import('./SafeFileWriter').SafeFileWriter} opts.fileWriter  writes the export
    * @param {{handle: Function}} [opts.ipc]  defaults to Electron's ipcMain; tests pass a double
    * @param {object} [opts.dialog]          defaults to Electron's dialog
    */
@@ -81,6 +83,7 @@ class CoreIpcHandlers {
     tempFileManager,
     fileLock,
     tagWriteCoordinator,
+    fileWriter,
     ipc = electron.ipcMain,
     dialog = electron.dialog,
     logger = mainLogger,
@@ -90,6 +93,7 @@ class CoreIpcHandlers {
     this.tempFileManager = tempFileManager;
     this.fileLock = fileLock;
     this.tagWriteCoordinator = tagWriteCoordinator;
+    this.fileWriter = fileWriter;
     this.ipc = ipc;
     this.dialog = dialog;
     this.logger = logger;
@@ -231,7 +235,12 @@ class CoreIpcHandlers {
       const destinationError = checkExportDestination(this.tempFileManager, filePath);
       if (destinationError) return { ok: false, error: destinationError };
 
-      await fs.copyFile(processedPath, filePath);
+      // Locked: exporting over a file another window is saving tags into.
+      await this.fileLock.runExclusive(filePath, () =>
+        this.fileWriter.replace(filePath, (tempPath) =>
+          fs.copyFile(processedPath, tempPath, constants.COPYFILE_EXCL)
+        )
+      );
 
       // The export succeeded; a temp file that can't be deleted is only logged.
       await this._deleteTempFile(() => this.tempFileManager.cleanupTempFile(processedPath));

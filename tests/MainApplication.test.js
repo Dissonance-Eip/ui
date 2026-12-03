@@ -36,6 +36,7 @@ function makeApplication({ app = makeApp(), platform = 'linux', cleanupAllTempFi
   const deps = {
     registerFileHandlers: vi.fn(),
     registerWindowHandlers: vi.fn(),
+    cleanupLeftovers: vi.fn(async () => {}),
     cleanupAllTempFiles: cleanupAllTempFiles ?? vi.fn(async () => {}),
   };
   const application = new MainApplication({
@@ -65,6 +66,19 @@ describe('MainApplication — startup', () => {
     expect(windows()).toHaveLength(1);
     expect(windows()[0].loadFile).toHaveBeenCalledWith(INDEX_PATH);
     expect(registerWindowHandlers).toHaveBeenCalledWith(windows()[0]);
+  });
+
+  it('deletes leftovers of a crashed session before any handler or window exists', async () => {
+    const order = [];
+    const parts = makeApplication();
+    parts.cleanupLeftovers.mockImplementation(async () => order.push('cleanup'));
+    parts.registerFileHandlers.mockImplementation(() => order.push('register'));
+
+    parts.application.run();
+    await settle();
+
+    expect(order).toEqual(['cleanup', 'register']);
+    expect(parts.windows()).toHaveLength(1);
   });
 
   it('names the app before it is ready', () => {

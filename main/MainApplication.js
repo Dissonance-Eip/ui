@@ -9,7 +9,9 @@
  *     or the app exits (Cmd+Q), each renderer is asked to drain its
  *     tag-write queue (main/windowFlush.js), with a 3s safety timeout per
  *     window so an unresponsive renderer can never hang quit.
- *   - Final temp-file cleanup on `will-quit` (exactly once per session).
+ *   - Deleting temp files a crashed session left behind, at launch before the
+ *     first window opens, and final temp-file cleanup on `will-quit`
+ *     (exactly once per session).
  *
  * Electron and the IPC wiring are injectable so tests can pass doubles; the
  * defaults are the real modules.
@@ -35,6 +37,7 @@ class MainApplication {
    * @param {string} [opts.platform]
    * @param {Function} [opts.registerFileHandlers]
    * @param {Function} [opts.registerWindowHandlers]
+   * @param {Function} [opts.cleanupLeftovers]
    * @param {Function} [opts.cleanupAllTempFiles]
    */
   constructor({
@@ -45,12 +48,18 @@ class MainApplication {
     platform = process.platform,
     registerFileHandlers = fileHandlers.registerFileHandlers,
     registerWindowHandlers = fileHandlers.registerWindowHandlers,
+    cleanupLeftovers = coreSetup.cleanupLeftovers,
     cleanupAllTempFiles = coreSetup.cleanupAllTempFiles,
   } = {}) {
     this.app = app;
     this.ipc = ipc;
     this.platform = platform;
-    this.deps = { registerFileHandlers, registerWindowHandlers, cleanupAllTempFiles };
+    this.deps = {
+      registerFileHandlers,
+      registerWindowHandlers,
+      cleanupLeftovers,
+      cleanupAllTempFiles,
+    };
     this.uiRoot = uiRoot;
     this.iconPath = path.join(this.uiRoot, 'resources', 'icon.png');
     // macOS wants the artwork padded inside a rounded square, unlike Windows/Linux.
@@ -82,7 +91,9 @@ class MainApplication {
     });
     if (!isPrimary) return;
 
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
+      // Before any window exists, so no write of this session can be mistaken for a leftover.
+      await this.deps.cleanupLeftovers();
       this.deps.registerFileHandlers();
       this._createAndInitWindow();
       this._applyDockIcon();

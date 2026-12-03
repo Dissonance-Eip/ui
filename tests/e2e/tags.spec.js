@@ -62,6 +62,8 @@ test('a tag edit is written to the file and survives a re-import (F18, F20, F22)
   expect(after.channels).toBe(before.channels);
   expect(after.bitsPerSample).toBe(before.bitsPerSample);
   expect(after.data.equals(before.data)).toBe(true);
+  // Saved through a temp copy and a rename (ui#100), and no temp copy is left behind.
+  expect(fs.readdirSync(workDir).filter((name) => name.endsWith('.dissonance-tmp'))).toEqual([]);
 });
 
 test('quitting with a tag edit still in the field writes it, and relaunch opens on Upload (F21, F46)', async ({
