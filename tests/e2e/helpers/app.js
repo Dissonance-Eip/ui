@@ -110,6 +110,22 @@ export async function waitForMetadata(page) {
   await expect(page.locator('#analyzeMetaSampleRate')).not.toHaveText('—');
 }
 
+/**
+ * Non-transparent pixels drawn on the waveform canvas inside `selector`;
+ * 0 while the canvas has no size yet.
+ */
+export const drawnPixels = (page, selector) =>
+  page
+    .locator(`${selector} canvas`)
+    .first()
+    .evaluate((canvas) => {
+      if (!canvas.width || !canvas.height) return 0;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let count = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) count++;
+      return count;
+    });
+
 /** Ticks the given processing modes, by their checkbox labels. */
 export async function tickModes(page, labels) {
   const picker = page.locator('#view-analyze details');
