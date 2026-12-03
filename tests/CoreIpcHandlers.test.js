@@ -75,23 +75,21 @@ describe('CoreIpcHandlers — registration', () => {
 });
 
 describe('CoreIpcHandlers — core:cleanupProcessed', () => {
-  it('accepts a bare path or { processedPath }', async () => {
+  it('deletes the path it is given', async () => {
     const { invoke, tempFileManager } = setup();
 
     expect(await invoke('core:cleanupProcessed', TEMP_OUTPUT)).toEqual({ ok: true });
-    expect(await invoke('core:cleanupProcessed', { processedPath: TEMP_OUTPUT })).toEqual({
-      ok: true,
-    });
-    expect(tempFileManager.cleanupTempFile).toHaveBeenCalledTimes(2);
+    expect(tempFileManager.cleanupTempFile).toHaveBeenCalledWith(TEMP_OUTPUT);
   });
 
-  it('rejects a missing path', async () => {
-    const { invoke } = setup();
+  it('refuses the { processedPath } form, which the preload never sends', async () => {
+    const { invoke, tempFileManager } = setup();
 
-    expect(await invoke('core:cleanupProcessed', {})).toEqual({
+    expect(await invoke('core:cleanupProcessed', { processedPath: TEMP_OUTPUT })).toEqual({
       ok: false,
       error: 'No processed file path',
     });
+    expect(tempFileManager.cleanupTempFile).not.toHaveBeenCalled();
   });
 });
 
@@ -177,6 +175,22 @@ describe('CoreIpcHandlers — core:process', () => {
     expect(reply).toEqual({ ok: false, error: 'Error: bad wav' });
     expect(statusesSentTo(sender).at(-1)).toMatchObject({ status: 'error' });
   });
+
+  it('replies { ok: false } and reports core:status when the temp folder cannot be made', async () => {
+    const { invoke, sender, coreAddon, tempFileManager, logger } = setup();
+    tempFileManager.ensureRootDir.mockRejectedValue(new Error('EACCES: permission denied'));
+
+    const reply = await invoke('core:process', { filePath: SONG });
+
+    expect(reply).toEqual({ ok: false, error: 'Error: EACCES: permission denied' });
+    expect(statusesSentTo(sender).at(-1)).toEqual({
+      status: 'error',
+      message: 'Processing failed',
+      error: 'Error: EACCES: permission denied',
+    });
+    expect(coreAddon.process).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalled();
+  });
 });
 
 describe('CoreIpcHandlers — core:readMetadata and core:writeTags', () => {
@@ -249,6 +263,22 @@ describe('CoreIpcHandlers — engine unavailable', () => {
 
     expect(await invoke('core:engineStatus')).toEqual({ ok: true });
   });
+
+  it.each(['process', 'readMetadata', 'writeTags'])(
+    'core:engineStatus answers ENGINE_UNAVAILABLE when the addon lacks %s',
+    async (missing) => {
+      const coreAddon = makeAddon();
+      delete coreAddon[missing];
+      const { invoke } = setup({ coreAddon });
+
+      expect(await invoke('core:engineStatus')).toEqual({
+        ok: false,
+        error: 'Core addon not available',
+        code: ENGINE_UNAVAILABLE,
+        reason: null,
+      });
+    }
+  );
 
   it('flags a loaded addon that lacks the function, without a load reason', async () => {
     const { invoke } = setup({ coreAddon: { process: vi.fn() } });

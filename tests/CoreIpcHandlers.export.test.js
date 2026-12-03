@@ -300,7 +300,11 @@ describe('core:export destination', () => {
     expect(await exists(tracked)).toBe(true);
     expect(tempFileManager.isTracked(tracked)).toBe(true);
     const statuses = sender.send.mock.calls.filter(([channel]) => channel === STATUS_CHANNEL);
-    expect(statuses.at(-1)[1]).toEqual({ status: 'error', message: 'Export failed' });
+    expect(statuses.at(-1)[1]).toEqual({
+      status: 'error',
+      message: 'Export failed',
+      error: result.error,
+    });
   });
 
   it('lets the user export over an existing file they picked, such as the original', async () => {
