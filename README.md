@@ -2,7 +2,7 @@
 
 Dissonance is a desktop app for musicians and rights holders who want to protect their music from being used by AI models. It adds a carefully shaped perturbation to a WAV file, designed to stay below what a listener can hear while getting in the way of AI analysis.
 
-Everything runs on your computer: your files are never uploaded. The audio engine lives in the [`core`](https://github.com/Dissonance-Eip/core) repository.
+Everything runs on your computer: your files are never uploaded. The audio engine is closed source; it ships with the app as a prebuilt addon (see [Core addon integration](#core-addon-integration)).
 
 Dissonance is a student project (Epitech EIP) in active development, and the strength of the protection is still being improved.
 
