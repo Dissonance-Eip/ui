@@ -100,6 +100,20 @@ describe('createCoreSetup', () => {
     expect(addon.writeTags).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['an unknown tag', { filePath: SONG, tags: { album: 'x' } }],
+    ['a NUL in a value', { filePath: SONG, tags: { title: 'a\0b' } }],
+    ['a relative path', { filePath: 'song.wav', tags: { title: 'New' } }],
+  ])('refuses %s before the addon sees it (#89)', async (_case, payload) => {
+    const { addon, invoke } = makeCore();
+
+    const reply = await invoke(IpcChannels.CORE_WRITE_TAGS, { id: 1 }, payload);
+
+    expect(reply).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(addon.readMetadata).not.toHaveBeenCalled();
+    expect(addon.writeTags).not.toHaveBeenCalled();
+  });
+
   it('deletes every temp file on cleanup', async () => {
     const { core, tempFileManager } = makeCore();
 
