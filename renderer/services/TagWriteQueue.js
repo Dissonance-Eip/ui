@@ -20,7 +20,8 @@
  *     drained (no pending, no in-flight). The app-quit handler awaits it so
  *     the process doesn't exit mid-write.
  *
- * Failed writes are reported via onError but the queue continues — the
+ * Failed writes (a throw, or an `{ ok: false }` reply from the main process)
+ * are reported via onError but the queue continues — the
  * pending slot is cleared because the next blur will produce a fresh snapshot
  * with the user's latest values anyway.
  */
@@ -98,7 +99,11 @@ export class TagWriteQueue {
 
     this._inFlight = (async () => {
       try {
-        await this._writeFn(job.filePath, job.tags);
+        const result = await this._writeFn(job.filePath, job.tags);
+        // The main process replies { ok: false, error } instead of throwing.
+        if (result && result.ok === false) {
+          throw new Error(result.error || 'Tag write refused');
+        }
       } catch (err) {
         if (this._onError) this._onError(err, job);
       } finally {
