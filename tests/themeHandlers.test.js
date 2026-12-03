@@ -35,7 +35,9 @@ function setup({ platform = 'darwin', settings = {} } = {}) {
   const app = new EventEmitter();
   const ipc = makeHandlingIpc();
   const { spawn, children } = makeSpawn();
+  const logger = { error: vi.fn() };
   registerThemeHandlers({
+    logger,
     ipc,
     nativeTheme,
     app,
@@ -45,7 +47,7 @@ function setup({ platform = 'darwin', settings = {} } = {}) {
     execFile: makeExecFile(settings),
     spawn,
   });
-  return { BrowserWindow, nativeTheme, app, ipc, spawn, children };
+  return { BrowserWindow, nativeTheme, app, ipc, spawn, children, logger };
 }
 
 const openWindows = (BrowserWindow, count) =>
@@ -102,6 +104,22 @@ describe('registerThemeHandlers — one registration for every window', () => {
     const reply = await ipc.handlers.get('ui:getSystemTheme')({ sender: late.webContents });
 
     expect(reply).toEqual({ mode: 'dark' });
+  });
+
+  it('ui:getSystemTheme logs and answers light, the renderer default, when the mode read throws', async () => {
+    const { BrowserWindow, nativeTheme, ipc, logger } = setup();
+    const failure = new Error('nativeTheme gone');
+    Object.defineProperty(nativeTheme, 'shouldUseDarkColors', {
+      get: () => {
+        throw failure;
+      },
+    });
+    const late = new BrowserWindow();
+
+    const reply = await ipc.handlers.get('ui:getSystemTheme')({ sender: late.webContents });
+
+    expect(reply).toEqual({ mode: 'light' });
+    expect(logger.error).toHaveBeenCalledWith('ui:getSystemTheme failed', failure);
   });
 
   it('closing a window keeps theme updates flowing to the others', async () => {

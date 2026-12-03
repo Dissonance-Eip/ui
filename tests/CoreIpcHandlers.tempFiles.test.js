@@ -155,7 +155,7 @@ describe('core:cleanupProcessed — root checks', () => {
     const window = makeWebContents();
     const { processedPath } = await invokeFrom(window, 'core:process', { filePath: SONG });
 
-    const reply = await invokeFrom(window, 'core:cleanupProcessed', { processedPath });
+    const reply = await invokeFrom(window, 'core:cleanupProcessed', processedPath);
 
     expect(reply).toEqual({ ok: true });
     expect(await exists(processedPath)).toBe(false);

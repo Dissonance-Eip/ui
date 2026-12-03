@@ -9,10 +9,11 @@ const SONG = '/music/album/song.wav';
 function makeOpenFile(reply = { canceled: false, filePaths: [SONG] }) {
   const ipc = makeHandlingIpc();
   const dialog = { showOpenDialog: vi.fn(async () => reply) };
-  new FileDialogHandlers({ ipc, dialog }).register();
+  const logger = { error: vi.fn() };
+  new FileDialogHandlers({ ipc, dialog, logger }).register();
   const openFile = (lastFilePath) =>
     ipc.handlers.get(IpcChannels.DIALOG_OPEN_FILE)({}, lastFilePath);
-  return { openFile, dialog };
+  return { openFile, dialog, logger };
 }
 
 describe('FileDialogHandlers — dialog:openFile', () => {
@@ -65,5 +66,16 @@ describe('FileDialogHandlers — dialog:openFile', () => {
     const picked = await openFile();
 
     expect(picked).toBeNull();
+  });
+
+  it('logs and returns null, like a cancel, when the dialog throws', async () => {
+    const { openFile, dialog, logger } = makeOpenFile();
+    const failure = new Error('no display');
+    dialog.showOpenDialog.mockRejectedValue(failure);
+
+    const picked = await openFile();
+
+    expect(picked).toBeNull();
+    expect(logger.error).toHaveBeenCalledWith('dialog:openFile failed', failure);
   });
 });
