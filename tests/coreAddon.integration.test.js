@@ -31,6 +31,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { CoreAddonLoader } = require('../ipcHandlers/core/CoreAddonLoader.js');
+const { SafeFileWriter } = require('../ipcHandlers/core/SafeFileWriter.js');
 
 const platformBinary = path.join(
   import.meta.dirname,
@@ -153,6 +154,34 @@ describe.skipIf(!binaryExpected)('core addon integration (real addon)', () => {
     expect(typeof addon.process).toBe('function');
     expect(typeof addon.readMetadata).toBe('function');
     expect(typeof addon.writeTags).toBe('function');
+  });
+
+  describe('writeTags through SafeFileWriter (ui#100)', () => {
+    it('saves the tags into the file by replacing it, with the audio unchanged', async () => {
+      const song = outPath('tag-me.wav');
+      fs.writeFileSync(song, inputBuf);
+      const writer = new SafeFileWriter({ journalDir: outPath('pending-writes') });
+
+      await writer.editCopy(song, (tempPath) => addon.writeTags(tempPath, { title: 'Saved' }));
+
+      const meta = await addon.readMetadata(song);
+      expect(meta.tags.title).toBe('Saved');
+      expect(meta.audio).toMatchObject({ sampleRate: SAMPLE_RATE, numChannels: CHANNELS });
+      const pcm = inputBuf.subarray(44);
+      expect(fs.readFileSync(song).includes(pcm)).toBe(true);
+      expect(fs.readdirSync(tmpDir).filter((name) => name.endsWith('.dissonance-tmp'))).toEqual([]);
+    });
+
+    it('leaves the original byte-identical when the core cannot tag the copy', async () => {
+      const bad = outPath('not-a-wav-to-tag.wav');
+      fs.writeFileSync(bad, 'plain text');
+      const writer = new SafeFileWriter({ journalDir: outPath('pending-writes') });
+
+      await expect(
+        writer.editCopy(bad, (tempPath) => addon.writeTags(tempPath, { title: 'x' }))
+      ).rejects.toThrow(/\S/);
+      expect(fs.readFileSync(bad, 'utf8')).toBe('plain text');
+    });
   });
 
   describe('process: valid WAV', () => {

@@ -9,6 +9,8 @@
  *   isTracked(path)            – true only for a path this manager registered
  *   cleanupTempFile(path)      – unlink a single tracked-or-under-root file
  *   cleanupAll()               – unlink everything we registered (called on quit)
+ *   removeLeftovers()          – at launch, delete the whole root: anything in it
+ *                                was left by a session that crashed
  *
  * A file that is already gone counts as cleaned up. Any other unlink error
  * (EPERM, EBUSY, ...) is thrown by cleanupTempFile/cleanupForSender, and the
@@ -119,6 +121,11 @@ class TempFileManager {
     for (const [senderId, p] of this.tempFileBySenderId.entries()) {
       if (p === filePath) this.tempFileBySenderId.delete(senderId);
     }
+  }
+
+  /** Only safe before this session creates a temp file (one app instance per user). */
+  async removeLeftovers() {
+    await fs.rm(this.rootDir, { recursive: true, force: true });
   }
 
   async cleanupAll() {
