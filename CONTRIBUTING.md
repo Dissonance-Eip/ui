@@ -34,7 +34,9 @@ green.
 3. **Commit with [Conventional Commits](https://www.conventionalcommits.org):**
    `type(scope): description (#issue)`, for example
    `fix(ui): keep the waveform visible after export (#142)`. Types: `feat`,
-   `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`.
+   `fix`, `test`, `docs`, `refactor`, `style`, `chore`, `ci`, `build`, `perf`.
+   CI checks every commit of a pull request with commitlint (merge commits are
+   skipped), and a `commit-msg` hook runs the same check locally.
 4. **Run the checks locally** before you push:
 
    ```bash
