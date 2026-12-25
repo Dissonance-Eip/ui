@@ -3,6 +3,7 @@ import { WaveformPreview } from '../renderer/components/WaveformPreview.js';
 import { getWaveformColors } from '../renderer/utils/waveformColors.js';
 import { toFileUrl } from '../renderer/utils/fileUrl.js';
 import { makeEventTarget, makeWindow, settle } from './helpers/fakeRenderer.js';
+import { buildWav } from './e2e/helpers/wav.js';
 
 const SONG = '/music/song.wav';
 const OTHER_SONG = '/music/other.wav';
@@ -139,6 +140,91 @@ describe('WaveformPreview — loading a file', () => {
     preview.setFile(SONG);
 
     expect(FakeWaveformPlayer.created).toHaveLength(0);
+  });
+});
+
+describe('WaveformPreview — a file the audio element cannot open (ui#110)', () => {
+  const FLOAT64_WAV = buildWav({ bitsPerSample: 64, float: true, seconds: 0.01 });
+
+  function stubFetch(bytes) {
+    const fetch = vi.fn(async () => ({ arrayBuffer: async () => new Uint8Array(bytes).buffer }));
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  it('loads a 32-bit float stand-in of a 64-bit float WAV, paused', async () => {
+    const fetch = stubFetch(FLOAT64_WAV);
+    const { player } = makeLoadedPreview();
+
+    player.audio.fire('error');
+    await settle();
+
+    expect(fetch).toHaveBeenCalledWith(toFileUrl(SONG));
+    const [url] = player.loadTrack.mock.calls[0];
+    expect(url).toMatch(/^blob:/);
+    expect(player.isPlaying).toBe(false);
+  });
+
+  it('converts only once per file, even if the stand-in fails too', async () => {
+    const fetch = stubFetch(FLOAT64_WAV);
+    const { player } = makeLoadedPreview();
+
+    player.audio.fire('error');
+    await settle();
+    player.audio.fire('error');
+    await settle();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves any other unreadable file as it is', async () => {
+    stubFetch(buildWav({ bitsPerSample: 24, seconds: 0.01 }));
+    const { player } = makeLoadedPreview();
+
+    player.audio.fire('error');
+    await settle();
+
+    expect(player.loadTrack).not.toHaveBeenCalled();
+  });
+
+  it('drops the stand-in when the user has moved on to another file', async () => {
+    let answer;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise((resolve) => (answer = resolve)))
+    );
+    const { preview, player } = makeLoadedPreview();
+    player.audio.fire('error');
+    preview.setFile(OTHER_SONG);
+
+    answer({ arrayBuffer: async () => new Uint8Array(FLOAT64_WAV).buffer });
+    await settle();
+
+    expect(player.loadTrack.mock.calls.map(([url]) => url)).toEqual([toFileUrl(OTHER_SONG)]);
+  });
+
+  it('logs a failed read instead of throwing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('gone');
+      })
+    );
+    const logger = { error: vi.fn() };
+    const { player } = makeLoadedPreview({ logger });
+
+    player.audio.fire('error');
+    await settle();
+
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('gone'));
+  });
+
+  it('stops listening once the preview is cleared', () => {
+    const { preview, player } = makeLoadedPreview();
+
+    preview.setFile(null);
+
+    expect(player.audio.listenerCount('error')).toBe(0);
   });
 });
 
