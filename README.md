@@ -2,7 +2,7 @@
 
 Dissonance is a desktop app for musicians and rights holders who want to protect their music from being used by AI models. It adds a carefully shaped perturbation to a WAV file, designed to stay below what a listener can hear while getting in the way of AI analysis.
 
-Everything runs on your computer: your files are never uploaded. The audio engine lives in the [`core`](https://github.com/Dissonance-Eip/core) repository.
+Everything runs on your computer: your files are never uploaded. The audio engine is closed source; it ships with the app as a prebuilt addon (see [Core addon integration](#core-addon-integration)).
 
 Dissonance is a student project (Epitech EIP) in active development, and the strength of the protection is still being improved.
 
@@ -112,7 +112,7 @@ npx playwright show-report                     # after a CI-style run (CI=1)
 
 The suite covers the happy path (import, tags, process, compare, export, restart, quit) and the failure paths (truncated, zero-length, non-RIFF and non-WAV files, cancelled dialogs). Tests marked `test.fail` assert the fixed behaviour of an open pull request named in the test; remove `test.fail` once that pull request is merged.
 
-On Linux, run under a display server: CI uses `xvfb-run -a npm run test:e2e` in the `E2E` job of the UI quality workflow, and uploads the Playwright report and traces when it fails. The suite is not part of `npm test` or of the coverage total.
+CI runs the suite on Linux and Windows, in the `E2E` job of the UI quality workflow, and uploads the Playwright report and traces of the failing OS. On Linux, run under a display server: CI uses `xvfb-run -a npm run test:e2e`. On Windows and macOS, `npm run test:e2e` runs as is. The suite is not part of `npm test` or of the coverage total.
 
 ---
 

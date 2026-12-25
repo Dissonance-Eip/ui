@@ -1,6 +1,7 @@
 import { BaseComponent } from '../base/BaseComponent.js';
 import { DARK_MODE, LIGHT_MODE, getWaveformColors } from '../utils/waveformColors.js';
 import { toFileUrl } from '../utils/fileUrl.js';
+import { float64WavToFloat32 } from '../utils/float64Wav.js';
 import { TerminalLogger } from '../infrastructure/TerminalLogger.js';
 
 // Tailwind's dark-mode class, toggled on <html> by SystemThemeWatcher.
@@ -16,6 +17,8 @@ const DARK_THEME_CLASS = 'dark';
  *   - In-place theme repaint on `dissonance:theme` event (the player and
  *     its audio element are kept, so playback is never interrupted)
  *   - Audio play/pause/ended event forwarding via onPlaybackStateChange
+ *   - A 32-bit float stand-in for a 64-bit float WAV, which Chromium can't
+ *     play or decode (ui#110); built only once the audio element fails
  *
  * Used by AnalyzeView (one instance) and CompareView (two instances).
  * Player errors are logged (through the preload bridge when present) and
@@ -39,6 +42,8 @@ export class WaveformPreview extends BaseComponent {
     this._themeMode = null;
     this._listenersAttachedTo = null; // HTMLAudioElement we last wired
     this._removeAudioListeners = null;
+    this._removeErrorListener = null;
+    this._convertedUrl = null; // blob: URL of the 32-bit stand-in, if any
 
     this._onThemeChanged = this._onThemeChanged.bind(this);
   }
@@ -68,6 +73,7 @@ export class WaveformPreview extends BaseComponent {
       return;
     }
     this._currentFilePath = filePath;
+    this._revokeConvertedUrl();
 
     const url = toFileUrl(filePath);
     if (!url) {
@@ -77,13 +83,7 @@ export class WaveformPreview extends BaseComponent {
 
     // Reuse existing player when possible — preserves waveform state.
     if (this._player?.loadTrack) {
-      // loadTrack() unconditionally calls play() at the end; replace play
-      // with a no-op for the duration of the call, then restore.
-      const originalPlay = this._player.play.bind(this._player);
-      this._player.play = () => Promise.resolve();
-      this._player.loadTrack(url).finally(() => {
-        if (this._player) this._player.play = originalPlay;
-      });
+      this._loadTrackPaused(url);
       return;
     }
 
@@ -113,10 +113,24 @@ export class WaveformPreview extends BaseComponent {
     // is reused across loadTrack() calls and theme changes, so this is only
     // needed once per fresh player.
     this._attachAudioListeners();
+    this._attachErrorListener();
 
     // The library only ships click-to-seek; add drag-to-scrub on top so
     // users can hold and drag the playhead to land precisely where they want.
     this._attachDragScrub();
+  }
+
+  /**
+   * loadTrack() unconditionally calls play() at the end; replace play with a
+   * no-op for the duration of the call, then restore.
+   */
+  _loadTrackPaused(url) {
+    const player = this._player;
+    const originalPlay = player.play.bind(player);
+    player.play = () => Promise.resolve();
+    player.loadTrack(url).finally(() => {
+      player.play = originalPlay;
+    });
   }
 
   pause() {
@@ -129,6 +143,8 @@ export class WaveformPreview extends BaseComponent {
 
   clear() {
     this._detachAudioListeners();
+    this._detachErrorListener();
+    this._revokeConvertedUrl();
     this._detachDragScrub();
     try {
       this._player?.pause?.();
@@ -162,6 +178,44 @@ export class WaveformPreview extends BaseComponent {
       audio.removeEventListener('pause', fire);
       audio.removeEventListener('ended', fire);
     };
+  }
+
+  /** Once per player: its audio element is reused across loadTrack() calls. */
+  _attachErrorListener() {
+    const audio = this._player?.audio;
+    if (!audio) return;
+    const onError = () => this._previewAsFloat32();
+    audio.addEventListener('error', onError);
+    this._removeErrorListener = () => audio.removeEventListener('error', onError);
+  }
+
+  _detachErrorListener() {
+    this._removeErrorListener?.();
+    this._removeErrorListener = null;
+  }
+
+  /**
+   * The audio element could not open the file: if it is a 64-bit float WAV,
+   * load a 32-bit float copy instead. Any other file is left as it is.
+   */
+  async _previewAsFloat32() {
+    const filePath = this._currentFilePath;
+    if (!filePath || this._convertedUrl) return;
+    try {
+      const response = await fetch(toFileUrl(filePath));
+      const converted = float64WavToFloat32(await response.arrayBuffer());
+      // The user may have moved on to another file meanwhile.
+      if (!converted || filePath !== this._currentFilePath || !this._player) return;
+      this._convertedUrl = URL.createObjectURL(new Blob([converted], { type: 'audio/wav' }));
+      this._loadTrackPaused(this._convertedUrl);
+    } catch (e) {
+      this._logError('convert the 64-bit float file for preview', e);
+    }
+  }
+
+  _revokeConvertedUrl() {
+    if (this._convertedUrl) URL.revokeObjectURL(this._convertedUrl);
+    this._convertedUrl = null;
   }
 
   _detachAudioListeners() {

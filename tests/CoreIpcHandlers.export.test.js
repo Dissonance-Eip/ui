@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CoreIpcHandlers } from '../ipcHandlers/core/CoreIpcHandlers.js';
 import { TempFileManager } from '../ipcHandlers/core/TempFileManager.js';
+import { SafeFileWriter } from '../ipcHandlers/core/SafeFileWriter.js';
 import { makeHandlingIpc, makeWebContents } from './helpers/fakeElectron.js';
 
 const EXPORT_CHANNEL = 'core:export';
@@ -53,6 +54,7 @@ function setup({
     tempFileManager,
     fileLock: { runExclusive: (_filePath, fn) => fn() },
     tagWriteCoordinator: {},
+    fileWriter: new SafeFileWriter({ journalDir: path.join(workDir, 'pending-writes') }),
     ipc,
     dialog,
   });
@@ -120,9 +122,11 @@ describe('core:export source', () => {
     const { tempFileManager, sender, exportFile, savePath } = setup();
     const processedPath = await makeTrackedTempFile(tempFileManager, sender.id);
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(fs, 'unlink').mockRejectedValueOnce(
-      Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
-    );
+    const unlink = fs.unlink.bind(fs);
+    vi.spyOn(fs, 'unlink').mockImplementation(async (target) => {
+      if (target !== processedPath) return unlink(target);
+      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    });
 
     const result = await exportFile(processedPath);
 
@@ -300,7 +304,11 @@ describe('core:export destination', () => {
     expect(await exists(tracked)).toBe(true);
     expect(tempFileManager.isTracked(tracked)).toBe(true);
     const statuses = sender.send.mock.calls.filter(([channel]) => channel === STATUS_CHANNEL);
-    expect(statuses.at(-1)[1]).toEqual({ status: 'error', message: 'Export failed' });
+    expect(statuses.at(-1)[1]).toEqual({
+      status: 'error',
+      message: 'Export failed',
+      error: result.error,
+    });
   });
 
   it('lets the user export over an existing file they picked, such as the original', async () => {

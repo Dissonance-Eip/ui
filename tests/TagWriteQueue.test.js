@@ -230,6 +230,39 @@ describe('TagWriteQueue — error handling', () => {
     expect(fn).toHaveBeenCalledTimes(2); // /a (rejected) + /b (resolved)
   });
 
+  it('reports an { ok: false } reply like a thrown error', async () => {
+    const onError = vi.fn();
+    const fn = vi.fn(async () => ({ ok: false, error: 'Invalid tags' }));
+    const q = new TagWriteQueue({ writeFn: fn, onError });
+
+    q.enqueue('/a.wav', { title: 'A' });
+    await q.flush();
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0]).toEqual(new Error('Invalid tags'));
+    expect(onError.mock.calls[0][1]).toEqual({ filePath: '/a.wav', tags: { title: 'A' } });
+  });
+
+  it('gives an { ok: false } reply without a reason a message', async () => {
+    const onError = vi.fn();
+    const q = new TagWriteQueue({ writeFn: async () => ({ ok: false }), onError });
+
+    q.enqueue('/a.wav', { title: 'A' });
+    await q.flush();
+
+    expect(onError.mock.calls[0][0]).toEqual(new Error('Tag write refused'));
+  });
+
+  it('does not report a successful or skipped reply', async () => {
+    const onError = vi.fn();
+    const q = new TagWriteQueue({ writeFn: async () => ({ ok: true, skipped: true }), onError });
+
+    q.enqueue('/a.wav', { title: 'A' });
+    await q.flush();
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it('does not throw when no onError is provided', async () => {
     const fn = vi.fn(() => Promise.reject(new Error('boom')));
     const q = new TagWriteQueue({ writeFn: fn });

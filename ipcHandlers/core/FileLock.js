@@ -1,9 +1,9 @@
 /**
  * Per-file mutual exclusion for the main process.
  *
- * The core's writeTags truncates and rewrites the whole WAV on a worker
- * thread, so two windows writing (or one writing while another reads or
- * processes) the same file at once can corrupt it. runExclusive() chains
+ * A tag save copies the WAV, tags the copy and renames it over the file
+ * (SafeFileWriter), so two windows saving the same file at once would each
+ * start from the old tags and the later rename would drop the other's edit. runExclusive() chains
  * tasks per resolved path: same file → one at a time in call order,
  * different files → independent.
  */

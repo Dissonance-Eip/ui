@@ -179,6 +179,11 @@ export class AnalyzeView extends BaseComponent {
     return out;
   }
 
+  /** Off while the engine, which reads and writes the tags, is unavailable. */
+  setTagsEnabled(enabled) {
+    for (const el of Object.values(this._tagEls)) el.disabled = !enabled;
+  }
+
   /**
    * Fire `cb(tags)` every time the user finishes editing a field.
    * The controller decides whether to write immediately, queue, or block

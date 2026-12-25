@@ -4,9 +4,10 @@
  *   core:process          → run the audio pipeline on a WAV, output to temp
  *   core:readMetadata     → header + LIST/INFO tag parse (no audio decode)
  *   core:writeTags        → write LIST/INFO tags into an existing WAV
- *   core:export           → copy a tracked temp file to a path picked in the save dialog
+ *   core:export           → copy a tracked temp file to a path picked in the save dialog,
+ *                           through a temp file and a rename (SafeFileWriter)
  *   core:cleanupProcessed → unlink a tracked temp file
- *   core:engineStatus     → whether the addon loaded, so the UI can say so at startup
+ *   core:engineStatus     → whether the addon loaded with all three functions, so the UI can say so at startup
  *
  * One method per channel. Constructed once by coreSetup.js with the loaded
  * addon (or null plus the loader's error), a shared TempFileManager, the
@@ -20,7 +21,7 @@
  * `code: ENGINE_UNAVAILABLE` and the loader's `reason`, so the UI can say so.
  */
 const electron = require('electron');
-const { createReadStream, createWriteStream } = require('fs');
+const { constants, createReadStream, createWriteStream } = require('fs');
 const fs = require('fs').promises;
 const path = require('path');
 const { pipeline } = require('stream/promises');
@@ -38,11 +39,7 @@ const {
 
 const STATUS_CHANNEL = IpcChannels.CORE_STATUS;
 const ENGINE_UNAVAILABLE = 'ENGINE_UNAVAILABLE';
-
-/** `core:cleanupProcessed` takes a bare path or `{ processedPath }`. */
-function processedPathOf(payload) {
-  return typeof payload === 'string' ? payload : (payload && payload.processedPath) || null;
-}
+const ADDON_FUNCTIONS = ['process', 'readMetadata', 'writeTags'];
 
 /**
  * Strength 0 means "change nothing" (F27). Core v0.2.0-rc.1 and later pass the
@@ -72,6 +69,7 @@ class CoreIpcHandlers {
    * @param {import('./TempFileManager').TempFileManager} opts.tempFileManager
    * @param {import('./FileLock').FileLock} opts.fileLock
    * @param {import('./TagWriteCoordinator').TagWriteCoordinator} opts.tagWriteCoordinator
+   * @param {import('./SafeFileWriter').SafeFileWriter} opts.fileWriter  writes the export
    * @param {{handle: Function}} [opts.ipc]  defaults to Electron's ipcMain; tests pass a double
    * @param {object} [opts.dialog]          defaults to Electron's dialog
    */
@@ -81,6 +79,7 @@ class CoreIpcHandlers {
     tempFileManager,
     fileLock,
     tagWriteCoordinator,
+    fileWriter,
     ipc = electron.ipcMain,
     dialog = electron.dialog,
     logger = mainLogger,
@@ -90,6 +89,7 @@ class CoreIpcHandlers {
     this.tempFileManager = tempFileManager;
     this.fileLock = fileLock;
     this.tagWriteCoordinator = tagWriteCoordinator;
+    this.fileWriter = fileWriter;
     this.ipc = ipc;
     this.dialog = dialog;
     this.logger = logger;
@@ -112,8 +112,7 @@ class CoreIpcHandlers {
     );
   }
 
-  async cleanupProcessed(_event, payload) {
-    const processedPath = processedPathOf(payload);
+  async cleanupProcessed(_event, processedPath) {
     const invalid = firstInvalid(checkProcessedPath(processedPath));
     if (invalid) return invalid;
 
@@ -124,9 +123,12 @@ class CoreIpcHandlers {
     return error ? { ok: false, error: String(error) } : { ok: true };
   }
 
-  /** `{ ok: true }`, or the ENGINE_UNAVAILABLE reply when the addon can't process. */
+  /** `{ ok: true }`, or the ENGINE_UNAVAILABLE reply when the addon lacks any of its functions. */
   engineStatus() {
-    return this._requireAddonFn('process', 'Core addon not available') ?? { ok: true };
+    const missing = ADDON_FUNCTIONS.map((name) =>
+      this._requireAddonFn(name, 'Core addon not available')
+    ).find(Boolean);
+    return missing ?? { ok: true };
   }
 
   async process(event, payload) {
@@ -142,20 +144,20 @@ class CoreIpcHandlers {
     // A leftover that can't be deleted must not block a new run.
     if (senderId) await this._deleteTempFile(() => this.tempFileManager.cleanupForSender(senderId));
 
-    // Generate a temp output path so processed files don't land next to
-    // the user's input (which would also surprise-delete them on cleanup).
-    // userOptions can carry caller-supplied perturbation etc.; outputPath is
-    // forced here so the renderer can't redirect output to arbitrary paths.
-    await this.tempFileManager.ensureRootDir();
-    const outputPath = this.tempFileManager.makeTempProcessedPath(filePath);
-    const addonOptions = { ...userOptions, outputPath };
-
     sendToRenderer(sender, STATUS_CHANNEL, {
       status: 'processing',
       message: 'Processing started',
     });
 
     try {
+      // Generate a temp output path so processed files don't land next to
+      // the user's input (which would also surprise-delete them on cleanup).
+      // userOptions can carry caller-supplied perturbation etc.; outputPath is
+      // forced here so the renderer can't redirect output to arbitrary paths.
+      // Inside the try: a temp folder that can't be made fails like any run.
+      await this.tempFileManager.ensureRootDir();
+      const outputPath = this.tempFileManager.makeTempProcessedPath(filePath);
+      const addonOptions = { ...userOptions, outputPath };
       // Under the file lock so another window can't rewrite the input's tags mid-read.
       const result = await this.fileLock.runExclusive(filePath, () =>
         isPassThrough(userOptions)
@@ -231,7 +233,12 @@ class CoreIpcHandlers {
       const destinationError = checkExportDestination(this.tempFileManager, filePath);
       if (destinationError) return { ok: false, error: destinationError };
 
-      await fs.copyFile(processedPath, filePath);
+      // Locked: exporting over a file another window is saving tags into.
+      await this.fileLock.runExclusive(filePath, () =>
+        this.fileWriter.replace(filePath, (tempPath) =>
+          fs.copyFile(processedPath, tempPath, constants.COPYFILE_EXCL)
+        )
+      );
 
       // The export succeeded; a temp file that can't be deleted is only logged.
       await this._deleteTempFile(() => this.tempFileManager.cleanupTempFile(processedPath));
@@ -246,7 +253,11 @@ class CoreIpcHandlers {
       return { ok: true, exportedPath: filePath };
     } catch (err) {
       this.logger.error('Export error', err);
-      sendToRenderer(sender, STATUS_CHANNEL, { status: 'error', message: 'Export failed' });
+      sendToRenderer(sender, STATUS_CHANNEL, {
+        status: 'error',
+        message: 'Export failed',
+        error: String(err),
+      });
       return { ok: false, error: String(err) };
     }
   }
@@ -259,12 +270,6 @@ class CoreIpcHandlers {
     this.exportNames.set(processedPath, name);
   }
 
-  /**
-   * @param {string} name     the addon function the channel needs
-   * @param {string} [error]  the reply's error text (kept as the renderer knows it)
-   * @returns {object|null}   null when `coreAddon[name]` is callable, else the
-   *                          `{ ok: false, code: ENGINE_UNAVAILABLE }` reply
-   */
   /**
    * Runs a temp-file cleanup. A failure (EPERM, EBUSY, ...) is logged and
    * returned instead of thrown, so it never aborts the flow around it.
@@ -280,6 +285,12 @@ class CoreIpcHandlers {
     }
   }
 
+  /**
+   * @param {string} name     the addon function the channel needs
+   * @param {string} [error]  the reply's error text (kept as the renderer knows it)
+   * @returns {object|null}   null when `coreAddon[name]` is callable, else the
+   *                          `{ ok: false, code: ENGINE_UNAVAILABLE }` reply
+   */
   _requireAddonFn(name, error = `Core addon ${name} not available`) {
     if (this.coreAddon && typeof this.coreAddon[name] === 'function') return null;
     return {

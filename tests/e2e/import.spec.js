@@ -14,6 +14,7 @@ import {
   openDialogCalls,
   dropFile,
   processWith,
+  drawnPixels,
 } from './helpers/app.js';
 
 const TAGS = {
@@ -25,18 +26,6 @@ const TAGS = {
   copyright: '(c) Dissonance',
   software: 'e2e-wav-writer',
 };
-
-/** Non-transparent pixels drawn on the waveform canvas inside `selector`. */
-const drawnPixels = (page, selector) =>
-  page
-    .locator(`${selector} canvas`)
-    .first()
-    .evaluate((canvas) => {
-      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-      let count = 0;
-      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) count++;
-      return count;
-    });
 
 test('launches on Upload with the header, in its own userData dir (F2)', async ({
   app,

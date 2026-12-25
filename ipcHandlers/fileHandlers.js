@@ -8,7 +8,7 @@
  *   FileDialogHandlers  — `dialog:openFile`
  *   wavFileCheck        — `file:checkWav` (refuse a damaged WAV at import)
  *   themeHandlers       — `ui:getSystemTheme` + `ui:systemTheme` push to every window
- *   coreSetup           — `core:*` handlers (process, readMetadata, writeTags, export, cleanup)
+ *   coreSetup           — `core:*` handlers (process, readMetadata, writeTags, export, cleanupProcessed, engineStatus)
  *
  * registerWindowHandlers(win) runs for each new window:
  *   releaseCoreWindow   — drop the window's tag baselines once it is closed

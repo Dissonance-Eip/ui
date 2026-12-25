@@ -1,7 +1,8 @@
 /**
  * Theme IPC, registered ONCE per app and shared by every window:
  *   - `ui:getSystemTheme` answers the current OS light/dark mode (each new
- *     window asks on start, via SystemThemeWatcher);
+ *     window asks on start, via SystemThemeWatcher); if reading the mode
+ *     throws, the error is logged and the answer is light, the renderer's default;
  *   - one nativeTheme listener plus, on Linux, one gsettings watcher push
  *     changes over `ui:systemTheme` to every open window.
  * The renderer's SystemThemeWatcher toggles the `dark` Tailwind class on
@@ -19,6 +20,8 @@ const { getSystemThemeMode, LINUX_PLATFORM } = require('./theme/systemThemeMode'
 const { watchLinuxThemeSettings } = require('./theme/linuxDesktopTheme');
 const { createThemeForwarder } = require('./theme/themeForwarder');
 const { IpcChannels } = require('./ipcChannels');
+const { LIGHT_MODE } = require('./theme/themeModes');
+const { logger: mainLogger } = require('../main/logger');
 
 const GET_SYSTEM_THEME_CHANNEL = IpcChannels.UI_GET_SYSTEM_THEME;
 const NATIVE_THEME_UPDATED_EVENT = 'updated';
@@ -33,6 +36,7 @@ function electronDeps() {
     env: process.env,
     execFile: childProcess.execFile,
     spawn: childProcess.spawn,
+    logger: mainLogger,
   };
 }
 
@@ -47,10 +51,17 @@ function startLinuxWatcher({ platform, env, spawn }, onChange) {
  */
 function registerThemeHandlers(overrides = {}) {
   const deps = { ...electronDeps(), ...overrides };
-  const { ipc, nativeTheme, app, getWindows, platform, env, execFile } = deps;
+  const { ipc, nativeTheme, app, getWindows, platform, env, execFile, logger } = deps;
   const resolveMode = () => getSystemThemeMode({ platform, env, execFile, nativeTheme });
 
-  ipc.handle(GET_SYSTEM_THEME_CHANNEL, async () => ({ mode: await resolveMode() }));
+  ipc.handle(GET_SYSTEM_THEME_CHANNEL, async () => {
+    try {
+      return { mode: await resolveMode() };
+    } catch (err) {
+      logger.error('ui:getSystemTheme failed', err);
+      return { mode: LIGHT_MODE };
+    }
+  });
 
   const forwardTheme = createThemeForwarder({ getWindows, resolveMode });
   nativeTheme.on(NATIVE_THEME_UPDATED_EVENT, forwardTheme);
