@@ -5,7 +5,8 @@
 export const ENGINE_UNAVAILABLE = 'ENGINE_UNAVAILABLE';
 
 export const ENGINE_UNAVAILABLE_MESSAGE =
-  "The audio engine could not be loaded, so files can't be analysed or processed. " +
+  "The audio engine could not be loaded, so files can't be analysed or processed " +
+  "and their tags can't be read or edited. " +
   'Reinstall the app or report this issue.';
 
 export const isEngineUnavailable = (resp) => resp?.code === ENGINE_UNAVAILABLE;

@@ -131,7 +131,7 @@ export class AppController extends BaseController {
     if (isEngineUnavailable(await this.api.getEngineStatus())) this.reportEngineUnavailable();
   }
 
-  /** Persistent alert on Upload, and Process stays disabled for the session. */
+  /** Persistent alert on Upload; Process and the tag fields stay disabled for the session. */
   reportEngineUnavailable() {
     this.state.setEngineUnavailable();
     this.uploadView.showEngineError(ENGINE_UNAVAILABLE_MESSAGE);
