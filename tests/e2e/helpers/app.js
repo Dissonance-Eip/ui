@@ -31,6 +31,8 @@ export async function launchApp(workDir, appRoot = APP_ROOT) {
   });
   const page = await app.firstWindow();
   await expect(page.locator('#view-upload')).toBeVisible();
+  // Upload is visible in the static HTML; `__app` is set once the click handlers are attached.
+  await page.waitForFunction(() => window.__app);
   return { app, page, tempRoot: path.join(tmp, 'dissonance') };
 }
 
