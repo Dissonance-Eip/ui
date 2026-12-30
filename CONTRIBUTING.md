@@ -19,6 +19,9 @@ New here? Issues labelled
 [`good first issue`](https://github.com/Dissonance-Eip/ui/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 are small and self-contained.
 
+Who decides, how a disagreement is settled and how versions work is in
+[GOVERNANCE.md](GOVERNANCE.md).
+
 ## Workflow
 
 `main` is the only long-lived branch and must always work. Make a short branch
