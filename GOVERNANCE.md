@@ -7,12 +7,11 @@ a change, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Dissonance is run by two maintainers:
 
-- Luca Martinet ([@LucaMartinet7](https://github.com/LucaMartinet7)), lead of
-  this repository
+- Luca Martinet ([@LucaMartinet7](https://github.com/LucaMartinet7))
 - Noé Kurata ([@nkurata](https://github.com/nkurata))
 
-The lead keeps issues and releases moving and is the first reviewer of outside
-contributions. Both maintainers can review and change everything.
+Both maintainers share every role equally. Either of them can review outside
+contributions, and both keep issues and releases moving.
 
 ## How a pull request gets merged
 
@@ -27,8 +26,12 @@ contributions. Both maintainers can review and change everything.
 2. If it is still blocked, the maintainers write down the options and their
    costs.
 3. The project's school supervisors decide. Dissonance is a student project
-   (Epitech EIP). If no supervisor is available, the lead decides and prefers the
-   option that is easiest to undo. A supervisor looks at it when back.
+   (Epitech EIP). If no supervisor is available, nothing changes until both
+   maintainers agree or a supervisor answers.
+
+An urgent fix may go in before that if it is easy to undo. Urgent means that
+`main` is broken or that users' files are at risk. The fix and its reason are
+written down in the pull request or issue.
 
 The decision is recorded in writing.
 
