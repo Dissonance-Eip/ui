@@ -32,7 +32,7 @@ Only WAV files are supported.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The rest of this README is for developers.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to make a change, and [GOVERNANCE.md](GOVERNANCE.md) for who decides and how releases work. The rest of this README is for developers.
 
 ---
 
